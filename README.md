@@ -1,81 +1,136 @@
-# LocateAnything-3B-MLX: Full-Stack Application
+# LocateAnything-3B MLX UI
 
-Đây là một ứng dụng Web hoàn chỉnh (Full-Stack) được thiết kế đặc biệt để chạy mô hình AI **LocateAnything-3B** tối ưu hóa cho vi xử lý Apple Silicon (Mac M1/M2/M3/M4) bằng sức mạnh của GPU.
+A full-stack web app that runs the **LocateAnything-3B** vision-language grounding model natively on Apple Silicon with [MLX](https://github.com/ml-explore/mlx). Give it an image and a text prompt, and it draws bounding boxes around the objects you asked for.
 
-Ứng dụng cho phép bạn tìm kiếm và khoanh vùng bất cứ vật thể nào trong một bức ảnh chỉ bằng một câu lệnh (prompt) đơn giản.
+- **Backend:** FastAPI + [`mlx-vlm`](https://github.com/Blaizzy/mlx-vlm), running on the Mac's Metal GPU (unified memory)
+- **Frontend:** React + Vite single-page UI (dark, glassmorphism style)
 
-## 🌟 Tính năng nổi bật
-- **Nhận diện chính xác**: Sử dụng mô hình Vision-Language mạnh mẽ của NVIDIA (được tối ưu hóa chạy trực tiếp qua MLX Framework).
-- **Trải nghiệm tốc độ cao**: Xử lý hình ảnh trực tiếp trên Mac's GPU (Unified Memory) cho thời gian trễ cực thấp.
-- **Giao diện hiện đại**: Web UI được thiết kế bằng React/Vite với CSS thuần mang phong cách Glassmorphism (Kính mờ) và Dark Mode.
-- **Hỗ trợ Đa nguồn ảnh**: Dán URL ảnh trực tiếp từ internet hoặc Upload file ảnh từ máy tính (tự động chuyển sang Base64).
+## Features
 
----
+- **Open-vocabulary localization.** Ask for any object in plain text, including several at once (`find: cat, hippo, dog`).
+- **Runs on-device.** Inference runs locally on the Mac GPU through MLX. No cloud API or CUDA needed.
+- **Two image sources.** Paste an image URL, or upload a local file (sent to the backend as base64).
+- **Annotated output.** The backend parses the model's `<ref>…</ref><box>…</box>` tokens, draws labelled boxes with OpenCV, and returns the annotated image plus structured detections.
 
-## 💻 Yêu cầu Hệ thống (System Requirements)
+## Architecture
 
-Mô hình có kích thước khá lớn nên bạn cần đảm bảo cấu hình tối thiểu:
-- **Chip xử lý:** Apple Silicon (M1, M2, M3, M4 series).
-- **RAM (Unified Memory):**
-  - **Tối thiểu:** `8 GB` (Lưu ý: Mô hình có mức cấp phát bộ nhớ đỉnh điểm (Peak Footprint) lên tới ~7.82 GB, nên máy 8GB sẽ phải sử dụng Swap và có thể hơi chậm).
-  - **Khuyến nghị:** `16 GB` trở lên để có trải nghiệm mượt mà.
-- **RAM Vật lý bị chiếm dụng thực tế khi chạy (Resident):** ~4.29 GB.
+```
+┌────────────────────────┐   POST /api/locate   ┌──────────────────────────────────┐
+│  frontend/ (React+Vite) │ ───────────────────▶ │  backend/app.py (FastAPI, :8001) │
+│  localhost:5173         │ ◀─────────────────── │  mlx-vlm → LocateAnything-3B     │
+└────────────────────────┘  boxes + JPEG (b64)  │  weights in backend/local_model/ │
+                                                └──────────────────────────────────┘
+```
 
----
+| Path | Contents |
+|---|---|
+| `backend/app.py` | FastAPI server: loads the model at startup, runs inference, parses `<ref>/<box>` output, draws boxes |
+| `backend/download_fast.sh` | Downloads the MLX weights (~7 GB) into `backend/local_model/` (safetensors via `aria2c`, config/tokenizer via `hf`) |
+| `backend/test_mlx.py` | Standalone smoke test: loads the model and runs a single inference on a COCO image |
+| `frontend/src/App.jsx` | The whole UI (prompt, image URL/upload, result preview) |
+| `docs/` | Development plan notes for the MLX migration |
 
-## 🚀 Hướng dẫn Cài đặt & Chạy (Native trên Mac)
+## Requirements
 
-Để mô hình có thể tận dụng tối đa sức mạnh của card đồ họa **GPU Metal**, hệ thống phải được chạy **Native (Trực tiếp)** trên macOS (Việc chạy qua Docker sẽ khiến hệ thống phải dùng CPU và rất chậm).
+- A Mac with Apple Silicon (M1, M2, M3 or M4). MLX needs Metal, so the app has to run natively on macOS.
+- Memory: at least 8 GB of unified memory. Peak use is about 7.8 GB (about 4.3 GB resident), so an 8 GB machine will swap. 16 GB or more is recommended.
+- About 7 GB of free disk space for the weights.
+- Tools: [`uv`](https://docs.astral.sh/uv/), Node.js with npm, and `aria2`:
 
-### Bước 1: Tải Trọng số Mô hình (Model Weights)
+  ```bash
+  brew install uv node aria2
+  ```
 
-(Bắt buộc làm 1 lần duy nhất). Hệ thống cung cấp sẵn script sử dụng `aria2` để tải ~7GB trọng số mô hình với tốc độ cao (nhanh gấp 20 lần bình thường).
+## Quick start
 
-1. Cài đặt `aria2` (nếu máy bạn chưa có) bằng lệnh:
-   ```bash
-   brew install aria2
-   ```
-2. Mở Terminal và đi vào thư mục dự án.
-3. Chạy script tải tốc độ cao:
-   ```bash
-   cd backend
-   bash download_fast.sh
-   ```
-   *(Script sẽ tải toàn bộ mô hình vào thư mục `local_model/`)*
-
-### Bước 2: Khởi động Backend (FastAPI + MLX)
-
-Phiên bản này sử dụng thư viện `mlx-vlm` đặc chế (sử dụng nhánh fork `beshkenadze/mlx-vlm@feat/locateanything-3b` từ cộng đồng để hỗ trợ kiến trúc mô hình mới).
+### 1. Install the backend and download the weights (one time)
 
 ```bash
 cd backend
-source .venv/bin/activate
-uvicorn app:app --host 0.0.0.0 --port 8000
+uv sync                  # creates backend/.venv (Python 3.12) and installs the mlx-vlm fork
+bash download_fast.sh    # ~7 GB into backend/local_model/
 ```
 
-### Bước 3: Khởi động Frontend (React + Vite)
+Run `uv sync` first. The download script uses `.venv/bin/hf` to fetch the config and tokenizer files.
 
-Frontend là giao diện website trực quan cho người dùng.
+Optional smoke test (loads the model and runs one prediction):
 
-1. Mở cửa sổ Terminal tiếp theo.
-2. Di chuyển vào thư mục frontend:
-   ```bash
-   cd frontend
-   ```
-3. Khởi động môi trường phát triển (dev server):
-   ```bash
-   npm run dev
-   ```
+```bash
+uv run python test_mlx.py
+```
 
-### Bước 4: Trải nghiệm Ứng dụng
-- Sau khi cả Terminal Backend và Frontend đều đã chạy thành công, hãy mở trình duyệt web và truy cập vào: 👉 **[http://localhost:5173/](http://localhost:5173/)**
-- Giao diện Web sẽ xuất hiện. Bạn có thể kéo thả hoặc dán URL một bức ảnh vào màn hình. Ở ô **Target Object Prompt**, hãy nhập theo cú pháp: `find: <tên_vật_thể>` (hoặc tìm nhiều vật thể cùng lúc: `find: <vật_thể_1>, <vật_thể_2>...`). Ví dụ: `find: cat, hippo, dog`. Lưu ý chữ `find:` và danh sách vật thể được phân cách bởi một dấu cách, rồi nhấn nút **Locate Object**.
+### 2. Start the backend
 
----
+```bash
+cd backend
+uv run uvicorn app:app --host 0.0.0.0 --port 8001
+```
 
+Wait for `Model loaded.` in the log. Use port **8001**, because the frontend calls `http://localhost:8001/api/locate`. That URL is hard-coded in `frontend/src/App.jsx`.
 
-## 🛠 Cấu trúc thư mục
+### 3. Start the frontend
 
-- `/backend`: Chứa mã nguồn Python (FastAPI) chạy bằng thư viện MLX Framework. File chính là `app.py`.
-- `/frontend`: Chứa mã nguồn React. UI logic nằm trong `src/App.jsx` và CSS nằm trong `src/index.css`.
-- `docker-compose.yml`: Cấu hình Docker liên kết cả 2 service.
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173/>.
+
+### 4. Use it
+
+1. Paste an image URL, or click the upload area to choose a local image.
+2. In **Target Object Prompt**, type `find: <object>` or `find: <object 1>, <object 2>, …`, for example `find: cat, hippo, dog`.
+3. Click **Locate Object**. The preview is replaced by the annotated image.
+
+## API
+
+`POST /api/locate`
+
+```json
+{ "prompt": "find: cat", "image_url": "https://…" }
+```
+
+Send `image_base64` (a data URL or raw base64) instead of `image_url` to upload an image.
+
+On success it returns:
+
+```json
+{
+  "success": true,
+  "raw_output": "<ref>cat</ref><box>…</box>",
+  "objects": [{ "label": "cat", "confidence": null, "xmin": 0, "ymin": 0, "xmax": 0, "ymax": 0 }],
+  "result_image_base64": "data:image/jpeg;base64,…"
+}
+```
+
+- Box coordinates are on the model's normalized 0–1000 grid.
+- `confidence` is always `null`, because the model doesn't output scores.
+- If nothing is found, the response is `{"success": false, "error": "No detections found", "raw_output": "…"}`.
+- If no image is given, it returns HTTP 400.
+
+## Configuration
+
+There are no environment variables. The few settings are constants in the code:
+
+| Setting | Where | Default |
+|---|---|---|
+| Model directory | `MODEL_PATH` in `backend/app.py` | `./local_model` (relative to `backend/`) |
+| Max generated tokens / temperature | `_infer()` in `backend/app.py` | `512` / `0.0` |
+| Backend URL used by the UI | `frontend/src/App.jsx` | `http://localhost:8001/api/locate` |
+| Model repo to download | `backend/download_fast.sh` | `andai-labs/LocateAnything-3B-MLX` |
+
+## Notes and limitations
+
+- **Docker is not supported yet.** `docker-compose.yml` is a leftover: `backend/` has no Dockerfile, and inside Docker MLX could only use the CPU anyway. Run natively as described above.
+- CORS is open (`allow_origins=["*"]`), which is meant for local use only.
+
+## Credits
+
+- **LocateAnything-3B:** the original vision-language grounding model by NVIDIA.
+- **MLX weights:** [`andai-labs/LocateAnything-3B-MLX`](https://huggingface.co/andai-labs/LocateAnything-3B-MLX) on Hugging Face.
+- **MLX-VLM:** [Blaizzy/mlx-vlm](https://github.com/Blaizzy/mlx-vlm). This app uses the community fork [`beshkenadze/mlx-vlm@feat/locateanything-3b`](https://github.com/beshkenadze/mlx-vlm/tree/feat/locateanything-3b), which adds support for the LocateAnything architecture.
+- **MLX:** Apple's [MLX](https://github.com/ml-explore/mlx) framework.
+
+Model weights are subject to their original license. Check the model cards before redistributing or using them commercially.

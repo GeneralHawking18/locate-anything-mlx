@@ -25,9 +25,9 @@ aria2c -x 16 -s 16 -k 1M --continue=true \
   "https://huggingface.co/andai-labs/LocateAnything-3B-MLX/resolve/main/model-00002-of-00002.safetensors"
 
 echo "Bắt đầu tải các file cấu hình (config/tokenizer)..."
-# Tải các file cấu hình còn lại thông qua huggingface-cli
-.venv/bin/huggingface-cli download andai-labs/LocateAnything-3B-MLX \
+# Tải các file cấu hình còn lại thông qua hf CLI
+.venv/bin/hf download andai-labs/LocateAnything-3B-MLX \
   --local-dir local_model \
-  --ignore-patterns "*.safetensors"
+  --exclude "*.safetensors"
 
 echo "Hoàn tất việc tải mô hình!"
